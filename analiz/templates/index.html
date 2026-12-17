@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gelişmiş Finansal Analiz Paneli</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+
+<style>
+    body { background-color: #f4f6f9; }
+    .card { box-shadow: 0 4px 12px rgba(0,0,0,0.05); border: none; border-radius: 12px; margin-bottom: 20px; }
+    .table-responsive { max-height: 500px; overflow-y: auto; }
+    thead th { position: sticky; top: 0; background-color: #f8f9fa; z-index: 1; }
+    .filter-section { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; }
+</style>
+
+</head>
+
+<body>
+
+{% include 'includes/header.html' %}
+
+<div class="container-fluid px-4 mt-3">
+
+<!-- Messages -->
+{% if messages %}
+{% for message in messages %}
+<div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+    {{ message }}
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endfor %}
+{% endif %}
+
+<div class="mb-3">
+    <h4 class="fw-bold">
+        Hoş geldin {{ user.get_full_name|default:user.username }}
+    </h4>
+    <small class="text-muted">{{ user.email }}</small>
+</div>
+
+<!-- CSV Upload & Data Selector -->
+<div class="card border-top border-warning border-3">
+    <div class="card-body">
+        <div class="row g-3">
+            <!-- CSV Upload Form -->
+            <div class="col-md-6">
+<form method="POST" action="/upload/" enctype="multipart/form-data">
+                    {% csrf_token %}
+                    <div class="input-group">
+                        <input type="file" name="file" class="form-control" accept=".csv" required>
+                        <button class="btn btn-warning" type="submit">
+                            <i class="bi bi-upload me-1"></i> CSV Yükle
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+<!-- Data Selector -->
+            <div class="col-md-6">
+                <form method="GET" action="/">
+                    <div class="input-group">
+                        <select name="table_select" class="form-select" onchange="this.form.submit()">
+                            <option value="">📊 Veri Seçin...</option>
+                            <option value="madenler" {% if selected_table == 'madenler' %}selected{% endif %}>Madenler Verileri</option>
+                            <option value="hisseler" {% if selected_table == 'hisseler' %}selected{% endif %}>Hisseler Verileri</option>
+                            {% if uploaded_files %}
+                            <optgroup label="Yüklenen Dosyalar">
+                                {% for f in uploaded_files %}
+                                <option value="{{ f.file_name }}" {% if selected_table == f.file_name %}selected{% endif %}>
+                                    📄 {{ f.file_name }} ({{ f.row_count }})
+                                </option>
+                                {% endfor %}
+                            </optgroup>
+                            {% endif %}
+                        </select>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+
+
+
+<!-- DYNAMIC TAB SYSTEM -->
+<div class="card border-top border-success border-3">
+
+    <!-- Tabs + Search Row -->
+    <div class="card-header bg-white">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+<!-- Dynamic Tabs -->
+            <ul class="nav nav-tabs card-header-tabs" role="tablist">
+                {% for table in tables_data %}
+                <li class="nav-item">
+                    <button class="nav-link fw-semibold {% if forloop.first %}active{% endif %}"
+                            data-bs-toggle="tab"
+                            data-bs-target="#{{ table.name }}">
+                        📊 {{ table.display_name }} ({{ table.total_count }})
+                    </button>
+                </li>
+                {% empty %}
+                <li class="nav-item">
+                    <span class="text-muted">Henüz veri yüklenmedi</span>
+                </li>
+                {% endfor %}
+            </ul>
+            <!-- Export Buttons -->
+            {% if tables_data %}
+            <div class="btn-group ms-3" role="group">
+                <a href="{% url 'export_csv' %}?table={{ selected_table|default:'madenler' }}" class="btn btn-sm btn-outline-success">
+                    <i class="bi bi-file-earmark-spreadsheet"></i> CSV İndir
+                </a>
+                <a href="{% url 'export_excel' %}?table={{ selected_table|default:'madenler' }}" class="btn btn-sm btn-outline-success">
+                    <i class="bi bi-file-earmark-excel"></i> Excel İndir
+                </a>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card-body p-0">
+
+        <div class="tab-content">
+
+<!-- DYNAMIC TABLES -->
+{% for table in tables_data %}
+<div class="tab-pane fade {% if forloop.first %}show active{% endif %}" id="{{ table.name }}" data-table="{{ table.name }}">
+    <div class="table-responsive p-3">
+        <table class="table table-hover table-sm align-middle">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    {% if table.name == 'madenler' %}
+                    <th>Ürün</th>
+                    <th>Şimdi</th>
+                    <th>Açılış</th>
+                    <th>Yüksek</th>
+                    <th>Düşük</th>
+                    <th>Fark</th>
+                    {% elif table.name == 'hisseler' %}
+                    <th>Ürün</th>
+                    <th>Tarih</th>
+                    <th>Şimdi</th>
+                    <th>Açılış</th>
+                    <th>Yüksek</th>
+                    <th>Düşük</th>
+                    <th>Hacim</th>
+                    <th>Fark</th>
+                    {% elif table.name == 'tbldenmee' %}
+                    <th>Fiyat</th>
+                    <th>Değişim</th>
+                    <th>Tarih</th>
+                    {% else %}
+                    <th>Data</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in table.data %}
+                <tr>
+                    <td>{{ item.id }}</td>
+                    {% if table.name == 'madenler' %}
+                    <td>{{ item.urun }}</td>
+                    <td class="fw-bold">{{ item.simdi }}</td>
+                    <td>{{ item.acilis }}</td>
+                    <td class="text-success">{{ item.yuksek }}</td>
+                    <td class="text-danger">{{ item.dusuk }}</td>
+                    <td>{{ item.fark }}</td>
+                    {% elif table.name == 'hisseler' %}
+                    <td>{{ item.urun }}</td>
+                    <td>{{ item.tarih }}</td>
+                    <td class="fw-bold">{{ item.simdi }}</td>
+                    <td>{{ item.acilis }}</td>
+                    <td class="text-success">{{ item.yuksek }}</td>
+                    <td class="text-danger">{{ item.dusuk }}</td>
+                    <td>{{ item.hac }}</td>
+                    <td>{{ item.fark }}</td>
+                    {% elif table.name == 'tbldenmee' %}
+                    <td class="fw-bold">{{ item.fiyat }}</td>
+                    <td>{{ item.degisim }}</td>
+                    <td>{{ item.tarih }}</td>
+                    {% else %}
+                    <td>{{ item }}</td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+<!-- PAGINATION -->
+    <div class="d-flex justify-content-center align-items-center flex-wrap gap-2 mt-3 mb-3">
+        <!-- Page Size Selector -->
+        <form method="GET" action="?" class="d-flex align-items-center gap-1">
+            <label for="page_size" class="small text-muted mb-0">Rows:</label>
+            <select name="page_size" class="form-select form-select-sm" style="width: 70px;" onchange="this.form.submit()">
+                <option value="10" {% if table.page_size == 10 %}selected{% endif %}>10</option>
+                <option value="20" {% if table.page_size == 20 %}selected{% endif %}>20</option>
+                <option value="50" {% if table.page_size == 50 %}selected{% endif %}>50</option>
+                <option value="100" {% if table.page_size == 100 %}selected{% endif %}>100</option>
+            </select>
+            <input type="hidden" name="{{ table.name }}_page" value="{{ table.data.number }}">
+        </form>
+
+        {% if table.data.has_previous %}
+            <a class="btn btn-sm btn-outline-primary"
+            href="?{{ table.name }}_page={{ table.data.previous_page_number }}&page_size={{ table.page_size }}">
+            ⬅ Prev
+            </a>
+        {% endif %}
+
+        <span class="align-self-center badge bg-light text-dark">
+            Page {{ table.data.number }} / {{ table.total_pages }} ({{ table.total_count }} rows)
+        </span>
+
+        {% if table.data.has_next %}
+            <a class="btn btn-sm btn-outline-primary"
+            href="?{{ table.name }}_page={{ table.data.next_page_number }}&page_size={{ table.page_size }}">
+            Next ➡
+            </a>
+        {% endif %}
+    </div>
+</div>
+{% endfor %}
+
+</div>
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+
+</body>
+</html>

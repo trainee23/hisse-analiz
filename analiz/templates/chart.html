@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gelişmiş Finansal Grafikler</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <style>
+        body { background-color: #f8f9fa; }
+        .card { border-radius: 12px; border: none; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        .card-header { background-color: #fff; border-bottom: 1px solid #eee; border-radius: 12px 12px 0 0 !important; font-weight: bold; }
+        .graph-btn { text-align: left; transition: 0.3s; }
+        .graph-btn.active { background-color: #0d6efd; color: white; border-color: #0d6efd; }
+    </style>
+</head>
+<body>
+    {% include 'includes/header.html' %}
+
+    <div class="container-fluid px-4 mt-4">
+        <div class="row">
+            <div class="col-lg-3 mb-4">
+<div class="card h-100 border-top border-4 border-info">
+                    <div class="card-header text-info py-3">
+                        <i class="bi bi-sliders me-2"></i>Grafik Ayarları
+                    </div>
+                    <div class="card-body">
+
+                        <label class="form-label fw-semibold text-muted">Veri Tablosu</label>
+                        <select class="form-select mb-3" id="tableSelect" onchange="changeTable(this.value)">
+                            <option value="hisseler" {% if table_type == 'hisseler' %}selected{% endif %}>Hisseler</option>
+                            <option value="madenler" {% if table_type == 'madenler' %}selected{% endif %}>Madenler</option>
+                            <option value="tbldenmee" {% if table_type == 'tbldenmee' %}selected{% endif %}>Tbldenmee</option>
+                        </select>
+
+                        <label class="form-label fw-semibold text-muted">Grafik Türü</label>
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-outline-secondary graph-btn active" id="btn-line" onclick="changeGraph('line')">
+                                <i class="bi bi-graph-up text-primary me-2"></i>1. Çizgi Grafiği
+                            </button>
+                            <button class="btn btn-outline-secondary graph-btn" id="btn-histogram" onclick="changeGraph('histogram')">
+                                <i class="bi bi-bar-chart-fill text-success me-2"></i>2. Histogram Grafiği
+                            </button>
+                            <button class="btn btn-outline-secondary graph-btn" id="btn-box" onclick="changeGraph('box')">
+                                <i class="bi bi-box me-2 text-warning"></i>3. Kutu Grafiği (Box Plot)
+                            </button>
+                            <button class="btn btn-outline-secondary graph-btn" id="btn-candle" onclick="changeGraph('candlestick')">
+                                <i class="bi bi-align-end text-danger me-2"></i>4. Mum Grafiği (Candlestick)
+                            </button>
+                        </div>
+
+                        <hr class="my-4">
+                        <div class="alert alert-light border small text-muted">
+                            <i class="bi bi-info-circle me-1"></i> Seçtiğiniz grafik türüne göre sağ paneldeki veri görselleştirmesi anlık olarak değişecektir.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-9 mb-4">
+                <div class="card h-100">
+                    <div class="card-header d-flex justify-content-between align-items-center py-3">
+                        <span id="graphTitle" class="fs-5"><i class="bi bi-display me-2"></i>Çizgi Grafiği Görüntüleniyor</span>
+                        <button class="btn btn-sm btn-light border"><i class="bi bi-arrows-fullscreen"></i> Tam Ekran</button>
+                    </div>
+                    <div class="card-body">
+                        <div id="plotlyChart" style="height: 500px; width: 100%;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+    // --- 1. VERİLERİ BACKEND'DEN AL ---
+    const tableType = "{{ table_type|default:'hisseler' }}";
+    const chartData = {{ chart_data_json|safe }};
+
+    // Bugünün tarihinden geriye n gün hesaplayan yardımcı fonksiyon
+    function formatDateTR(dateObj) {
+        return dateObj.toLocaleDateString('tr-TR', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric'
+        });
+    }
+
+    function buildDatesUpToToday(count) {
+        const result = [];
+        const today = new Date();
+        for (let i = count - 1; i >= 0; i--) {
+            const d = new Date(today);
+            d.setDate(today.getDate() - i);
+            result.push(formatDateTR(d));
+        }
+        return result;
+    }
+
+    // Verileri uygun formata dönüştür
+    let dates = [], openData = [], highData = [], lowData = [], closeData = [], volumeData = [];
+
+    if (Array.isArray(chartData) && chartData.length > 0) {
+        dates = buildDatesUpToToday(chartData.length);
+        for (let i = 0; i < chartData.length; i++) {
+            openData.push(Number(chartData[i].acilis ?? chartData[i].fiyat ?? 0));
+            closeData.push(Number(chartData[i].simdi ?? chartData[i].fiyat ?? chartData[i].degisim ?? 0));
+            highData.push(Number(chartData[i].yuksek ?? chartData[i].fiyat ?? 0));
+            lowData.push(Number(chartData[i].dusuk ?? 0));
+            volumeData.push(Number(chartData[i].hac ?? 0));
+        }
+    } else {
+        // Veri yoksa simülasyon kullan (son tarih bugün)
+        const simCount = 60;
+        dates = buildDatesUpToToday(simCount);
+        let basePrice = 2300;
+        for (let i = 0; i < simCount; i++) {
+            let o = basePrice + (Math.random() * 20 - 10);
+            let c = o + (Math.random() * 30 - 15);
+            let h = Math.max(o, c) + Math.random() * 15;
+            let l = Math.min(o, c) - Math.random() * 15;
+
+            openData.push(o);
+            closeData.push(c);
+            highData.push(h);
+            lowData.push(l);
+            volumeData.push(Math.floor(Math.random() * 5000) + 1000);
+            basePrice = c;
+        }
+    }
+
+    function changeTable(table) {
+        window.location.href = '/chart/?table=' + encodeURIComponent(table);
+    }
+
+    // --- 2. GRAFİK ÇİZİM FONKSİYONU ---
+    function renderChart(type) {
+        const chartDiv = document.getElementById('plotlyChart');
+        if (!chartDiv) return;
+
+        let data = [];
+        let layout = {
+            margin: { t: 30, r: 30, l: 55, b: 85 },
+            paper_bgcolor: 'rgba(0,0,0,0)',
+            plot_bgcolor: 'rgba(0,0,0,0)',
+            xaxis: {
+                title: { text: 'Tarih', standoff: 15 },
+                gridcolor: '#f0f0f0',
+                tickangle: -45,
+                nticks: 12
+            },
+            yaxis: {
+                title: 'Fiyat',
+                gridcolor: '#f0f0f0'
+            }
+        };
+
+        if (type === 'line') {
+            data = [{
+                x: dates,
+                y: closeData,
+                type: 'scatter',
+                mode: 'lines+markers',
+                line: { color: '#0d6efd', width: 2 },
+                marker: { size: 4 },
+                name: 'Fiyat'
+            }];
+            document.getElementById('graphTitle').innerHTML = '<i class="bi bi-graph-up me-2"></i>Çizgi Grafiği';
+
+        } else if (type === 'histogram') {
+            data = [{
+                x: closeData,
+                type: 'histogram',
+                marker: { color: '#198754', opacity: 0.7 },
+                name: 'Fiyat Dağılımı'
+            }];
+            layout.xaxis.title = 'Fiyat';
+            layout.xaxis.tickangle = 0;
+            layout.yaxis.title = 'Frekans';
+            document.getElementById('graphTitle').innerHTML = '<i class="bi bi-bar-chart-fill me-2"></i>Histogram';
+
+        } else if (type === 'box') {
+            data = [{
+                y: closeData,
+                type: 'box',
+                name: 'Fiyat Dağılımı',
+                marker: { color: '#ffc107' },
+                boxpoints: 'all',
+                jitter: 0.3
+            }];
+            layout.xaxis.title = '';
+            layout.xaxis.tickangle = 0;
+            document.getElementById('graphTitle').innerHTML = '<i class="bi bi-box me-2"></i>Kutu Grafiği';
+
+        } else if (type === 'candlestick') {
+            data = [{
+                x: dates,
+                close: closeData,
+                high: highData,
+                low: lowData,
+                open: openData,
+                type: 'candlestick',
+                increasing: { line: { color: '#198754' } },
+                decreasing: { line: { color: '#dc3545' } }
+            }];
+            layout.xaxis.rangeslider = { visible: false };
+            document.getElementById('graphTitle').innerHTML = '<i class="bi bi-align-end me-2"></i>Mum Grafiği';
+        }
+
+        Plotly.newPlot(chartDiv, data, layout, { responsive: true, displayModeBar: false });
+    }
+
+    // --- 3. BUTON ETKİLEŞİMLERİ ---
+    function changeGraph(type) {
+        document.querySelectorAll('.graph-btn').forEach(btn => btn.classList.remove('active'));
+        let btnId = type === 'candlestick' ? 'btn-candle' : 'btn-' + type;
+        const targetBtn = document.getElementById(btnId);
+        if (targetBtn) targetBtn.classList.add('active');
+        renderChart(type);
+    }
+
+    // Sayfa yüklendiğinde varsayılan olarak Çizgi Grafiğini aç
+    document.addEventListener("DOMContentLoaded", function () {
+        renderChart('line');
+    });
+</script>
+</body>
+</html>
